@@ -1,0 +1,11 @@
+<view class="orders-page">
+  <view class="tabs">
+    <text bindtap="onSwitchTab" data-tab="all">全部</text>
+    <text bindtap="onSwitchTab" data-tab="pending">待配送</text>
+    <text bindtap="onSwitchTab" data-tab="done">已完成</text>
+  </view>
+  <view wx:for="{{list}}" wx:key="id" class="order-card">
+    <text>{{item.title}}</text>
+    <switch checked="{{item.checked}}" bindchange="onItemCheck" data-id="{{item.id}}" />
+  </view>
+</view>

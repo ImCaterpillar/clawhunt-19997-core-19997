@@ -1,0 +1,191 @@
+--- a/workspace/miniprogram/pages/checkout/checkout.js
++++ b/workspace/miniprogram/pages/checkout/checkout.js
+@@ -1,4 +1,4 @@
+-// Checkout page (legacy code)
++// Checkout page (refactored)
+ const cartStore = require('../../services/cartStore');
+ const { calcSummary } = require('../../utils/cartCalc');
+ 
+@@ -22,18 +22,25 @@
+   },
+ 
+   onSubmit() {
++    if (this.data.submitting) return Promise.resolve();
+     const items = this.data.items;
+     this.setData({ submitting: true });
+-    wx.request({
+-      url: '/api/checkout',
+-      method: 'POST',
+-      data: { itemIds: items.map((it) => it.id) },
+-      success: () => {
+-        cartStore.clearChecked();
+-        this.setData({ submitting: false });
+-        this.refresh();
+-      },
+-      fail: () => {}
++    return new Promise((resolve, reject) => {
++      wx.request({
++        url: '/api/checkout',
++        method: 'POST',
++        data: { itemIds: items.map((it) => it.id), coupon: this.data.coupon ? this.data.coupon.id : null },
++        success: (res) => {
++          cartStore.clearChecked();
++          this.setData({ submitting: false });
++          this.refresh();
++          resolve(res.data);
++        },
++        fail: (err) => {
++          this.setData({ submitting: false });
++          reject(err);
++        }
++      });
+     });
+   }
+ });
+--- a/workspace/miniprogram/pages/orders/orders.js
++++ b/workspace/miniprogram/pages/orders/orders.js
+@@ -1,24 +1,27 @@
+-// Orders list page (legacy migration code - contains production defects)
++// Orders list page (refactored: request sequence gate + path setData)
+ const api = require('../../services/orderApi');
+ const cartStore = require('../../services/cartStore');
+ 
+ Page({
+   data: { tab: 'all', page: 1, list: [], loading: false, hasMore: true },
++  _reqSeq: 0,
+ 
+   onLoad() {
++    this._reqSeq = 0;
+     this.loadOrders(true);
+   },
+ 
+   onSwitchTab(e) {
+     const tab = e.currentTarget.dataset.tab;
+-    this.setData({ tab, list: [] });
++    this.setData({ tab, list: [], page: 1, hasMore: true });
+     return this.loadOrders(true);
+   },
+ 
+   onPullDownRefresh() {
+-    return this.loadOrders(true).then(() => {
+-      // forgot wx.stopPullDownRefresh in some branches
+-    });
++    return this.loadOrders(true).then(
++      (r) => { wx.stopPullDownRefresh(); return r; },
++      (err) => { wx.stopPullDownRefresh(); throw err; }
++    );
+   },
+ 
+   onReachBottom() {
+@@ -26,12 +29,23 @@
+   },
+ 
+   loadOrders(reset) {
++    if (!reset && (this.data.loading || !this.data.hasMore)) return Promise.resolve();
+     const page = reset ? 1 : this.data.page;
++    const seq = ++this._reqSeq;
+     this.setData({ loading: true });
+     return api.fetchOrders({ tab: this.data.tab, page }).then((res) => {
+-      const list = reset ? res.list : this.data.list.concat(res.list);
++      if (seq !== this._reqSeq) return res;
++      let list = res.list;
++      if (!reset) {
++        const seen = {};
++        this.data.list.forEach((it) => { seen[it.id] = true; });
++        list = this.data.list.concat(res.list.filter((it) => !seen[it.id]));
++      }
+       this.setData({ list, loading: false, hasMore: res.hasMore, page: page + 1 });
+       return res;
++    }, (err) => {
++      if (seq === this._reqSeq) this.setData({ loading: false });
++      throw err;
+     });
+   },
+ 
+@@ -39,7 +53,7 @@
+     const id = e.currentTarget.dataset.id;
+     const idx = this.data.list.findIndex((it) => it.id === id);
+     if (idx < 0) return;
+-    // legacy hardcoded placeholder key
+-    this.setData({ 'list[idx].checked': !this.data.list[idx].checked });
++    const key = 'list[' + idx + '].checked';
++    this.setData({ [key]: !this.data.list[idx].checked });
+   }
+ });
+--- a/workspace/miniprogram/services/cartStore.js
++++ b/workspace/miniprogram/services/cartStore.js
+@@ -11,20 +11,24 @@
+     app.globalData.cartCount = items.reduce((s, it) => s + it.qty, 0);
+   }
+ }
++function emit() {
++  syncBadge();
++  listeners.forEach((fn) => fn(getItems()));
++}
+ function getItems() { return items.map((it) => Object.assign({}, it)); }
+-function checkedItems() { return items.map((it) => Object.assign({}, it)); }
++function checkedItems() { return items.filter((it) => it.checked !== false).map((it) => Object.assign({}, it)); }
+ function updateQty(id, delta) {
+   const target = items.find((it) => it.id === id);
+   if (target) {
+     target.qty = Math.max(1, target.qty + delta);
++    emit();
+   }
+-  // legacy forgot to notify listeners or sync tabbar badge
+ }
+ function clearChecked() {
+   items = items.filter((it) => it.checked === false);
+-  listeners.forEach((fn) => fn(getItems()));
++  emit();
+ }
+ function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+-function _reset(next) { items = next.map((it) => Object.assign({}, it)); syncBadge(); listeners.forEach((fn) => fn(getItems())); }
++function _reset(next) { items = next.map((it) => Object.assign({}, it)); emit(); }
+ 
+ module.exports = { getItems, checkedItems, updateQty, clearChecked, subscribe, _reset };
+--- a/workspace/miniprogram/services/orderApi.js
++++ b/workspace/miniprogram/services/orderApi.js
+@@ -1,10 +1,11 @@
+ // Order API wrapper. fetchOrders({ tab, page }) -> Promise<{ list, hasMore }>
+ function fetchOrders(params) {
++  const p = params || {};
+   return new Promise((resolve, reject) => {
+     wx.request({
+       url: '/api/orders',
+       method: 'GET',
+-      data: { tab: 'all', page: 1 },
++      data: { tab: p.tab || 'all', page: p.page || 1 },
+       success: (res) => resolve(res.data),
+       fail: (err) => reject(err)
+     });
+--- a/workspace/miniprogram/utils/cartCalc.js
++++ b/workspace/miniprogram/utils/cartCalc.js
+@@ -4,18 +4,18 @@
+ 
+ function calcSummary(items, coupon) {
+   const totalCount = items.reduce((s, it) => s + it.qty, 0);
+-  const checked = items.filter((it) => it.checked);
++  const checked = items.filter((it) => it.checked !== false);
+   const checkedCount = checked.reduce((s, it) => s + it.qty, 0);
+-  // legacy yuan float math
+-  const yuan = checked.reduce((s, it) => s + (it.priceCents / 100) * it.qty, 0);
+-  const goodsAmount = Math.round(yuan * 100 + 0.00001);
++  const goodsAmount = checked.reduce((s, it) => s + it.priceCents * it.qty, 0);
+   let discount = 0;
+-  if (coupon) {
+-    discount = coupon.offCents;
++  if (coupon && goodsAmount >= coupon.thresholdCents) {
++    discount = Math.min(coupon.offCents, goodsAmount);
+   }
+-  const payable = goodsAmount - discount;
+-  const freight = goodsAmount > 5800 ? 0 : SHIPPING_FEE;
+-  const total = payable + freight;
+-  return { totalCount, checkedCount, goodsAmount, discount, freight, total: Math.round(total) };
++  let freight = 0;
++  if (goodsAmount > 0) {
++    freight = goodsAmount >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
++  }
++  const total = Math.max(0, goodsAmount - discount + freight);
++  return { totalCount, checkedCount, goodsAmount, discount, freight, total };
+ }
+ module.exports = { calcSummary, FREE_SHIPPING_THRESHOLD, SHIPPING_FEE };

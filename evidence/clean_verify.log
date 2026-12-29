@@ -1,0 +1,128 @@
+
+================ 1. INITIAL WORKSPACE (expect FAIL / non-zero) ================
+$ node D:\clawhunt-work\build_19997\repo\verifier\run_all.js
+[exit_code=1]
+=== Verifying workspace: D:\clawhunt-work\build_19997\repo\workspace ===
+  [FAIL] calc: integer cents precision, unchecked excluded, min qty semantics :: Expected values to be strictly equal:
+
+0 !== 600
+
+  [FAIL] calc: coupon threshold, clamping, and empty-cart behavior :: coupon not applicable below thresholdCents
+
+500 !== 0
+
+  [FAIL] cartStore: checkedItems filter, updateQty notification & tabbar badge, clearChecked :: checkedItems must exclude unchecked items
+
+2 !== 1
+
+  [FAIL] orderApi: forwards requested tab and page to wx.request :: Expected values to be strictly equal:
+
+'all' !== 'done'
+
+  [FAIL] orders page: stale out-of-order response from old tab is discarded :: API received correct tabs for both switches
+  [FAIL] orders page: stale rejection does not clear current loading state or crash unhandled :: Cannot read properties of undefined (reading 'success')
+  [FAIL] orders page: pagination requests next page, deduplicates overlaps, guards loading :: concurrent pagination must be guarded by loading flag
+
+2 !== 1
+
+  [FAIL] orders page: onItemCheck uses dynamic index path; onPullDownRefresh always stops refresh :: second item toggled via list[idx].checked
+
+true !== false
+
+  [FAIL] checkout page: cross-page cartStore changes auto-refresh summary and coupon state :: store updateQty must propagate to checkout page
+
+6000 !== 8000
+
+  [FAIL] checkout page: submit prevents double-tap, sends itemIds, clears checked cart on success, resets on fail :: double submit must issue only ONE wx.request
+
+2 !== 1
+
+
+Summary: 0/10 passed, 10 failed
+REWARD_JSON:{"reward":0,"passed":0,"total":10}
+
+
+================ reference.patch git apply --check ================
+$ git apply --check D:\clawhunt-work\build_19997\repo\solution\reference.patch
+[exit_code=0]
+
+
+================ reference.patch git apply ================
+$ git apply D:\clawhunt-work\build_19997\repo\solution\reference.patch
+[exit_code=0]
+
+
+================ 2. REFERENCE PATCH VERIFIER (expect PASS exit 0) ================
+$ node verifier/run_all.js
+[exit_code=0]
+=== Verifying workspace: D:\Temp\Cache\b5-verify-08ouzo9u\workspace ===
+  [PASS] calc: integer cents precision, unchecked excluded, min qty semantics
+  [PASS] calc: coupon threshold, clamping, and empty-cart behavior
+  [PASS] cartStore: checkedItems filter, updateQty notification & tabbar badge, clearChecked
+  [PASS] orderApi: forwards requested tab and page to wx.request
+  [PASS] orders page: stale out-of-order response from old tab is discarded
+  [PASS] orders page: stale rejection does not clear current loading state or crash unhandled
+  [PASS] orders page: pagination requests next page, deduplicates overlaps, guards loading
+  [PASS] orders page: onItemCheck uses dynamic index path; onPullDownRefresh always stops refresh
+  [PASS] checkout page: cross-page cartStore changes auto-refresh summary and coupon state
+  [PASS] checkout page: submit prevents double-tap, sends itemIds, clears checked cart on success, resets on fail
+
+Summary: 10/10 passed, 0 failed
+REWARD_JSON:{"reward":1,"passed":10,"total":10}
+
+
+================ 3. MUTATION SUITE on reference solution (all must be rejected) ================
+$ node verifier/mutants.js
+[exit_code=0]
+[REJECTED] M01 float yuan rounding bug (floor cents on non-integer division)
+[REJECTED] M02 wrong free-shipping threshold boundary (>)
+[REJECTED] M03 coupon ignores thresholdCents
+[REJECTED] M04 discount not capped at goodsAmount
+[REJECTED] M05 empty cart charges shipping fee
+[REJECTED] M06 unchecked items counted as checked
+[REJECTED] M07 store checkedItems ignores filter
+[REJECTED] M08 store updateQty drops emit notification
+[REJECTED] M09 store updateQty allows qty=0
+[REJECTED] M10 API hardcodes tab=all page=1
+[REJECTED] M11 orders remove request sequence guard (stale race)
+[REJECTED] M12 orders literal list[idx] setData key
+[REJECTED] M13 orders omit wx.stopPullDownRefresh
+[REJECTED] M14 orders disable loading guard on pagination
+[REJECTED] M15 checkout allows double submit
+[REJECTED] M16 checkout does not reset submitting on failure
+[REJECTED] M17 hardcoded cheat summary (always fixed numbers)
+[REJECTED] M18 delete all tests/workaround: stub fetchOrders to []
+
+Mutants rejected: 18/18
+
+
+================ alternative.patch git apply --check ================
+$ git apply --check D:\clawhunt-work\build_19997\repo\solution\alternative.patch
+[exit_code=0]
+
+
+================ alternative.patch git apply ================
+$ git apply D:\clawhunt-work\build_19997\repo\solution\alternative.patch
+[exit_code=0]
+
+
+================ 2. ALTERNATIVE PATCH VERIFIER (expect PASS exit 0) ================
+$ node verifier/run_all.js
+[exit_code=0]
+=== Verifying workspace: D:\Temp\Cache\b5-verify-2fieahr9\workspace ===
+  [PASS] calc: integer cents precision, unchecked excluded, min qty semantics
+  [PASS] calc: coupon threshold, clamping, and empty-cart behavior
+  [PASS] cartStore: checkedItems filter, updateQty notification & tabbar badge, clearChecked
+  [PASS] orderApi: forwards requested tab and page to wx.request
+  [PASS] orders page: stale out-of-order response from old tab is discarded
+  [PASS] orders page: stale rejection does not clear current loading state or crash unhandled
+  [PASS] orders page: pagination requests next page, deduplicates overlaps, guards loading
+  [PASS] orders page: onItemCheck uses dynamic index path; onPullDownRefresh always stops refresh
+  [PASS] checkout page: cross-page cartStore changes auto-refresh summary and coupon state
+  [PASS] checkout page: submit prevents double-tap, sends itemIds, clears checked cart on success, resets on fail
+
+Summary: 10/10 passed, 0 failed
+REWARD_JSON:{"reward":1,"passed":10,"total":10}
+
+
+OVERALL_CLEAN_VERIFY: PASS {'initial_exit': 1, 'reference_apply_check_exit': 0, 'reference_exit': 0, 'mutants_exit': 0, 'alternative_apply_check_exit': 0, 'alternative_exit': 0}

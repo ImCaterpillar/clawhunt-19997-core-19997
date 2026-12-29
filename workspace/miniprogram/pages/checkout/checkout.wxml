@@ -1,0 +1,4 @@
+<view class="checkout-page">
+  <view>应付合计: {{summary.total}}</view>
+  <button bindtap="onSubmit" disabled="{{submitting}}">提交订单</button>
+</view>

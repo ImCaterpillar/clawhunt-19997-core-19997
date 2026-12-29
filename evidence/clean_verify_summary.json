@@ -1,0 +1,8 @@
+{
+  "initial_exit": 1,
+  "reference_apply_check_exit": 0,
+  "reference_exit": 0,
+  "mutants_exit": 0,
+  "alternative_apply_check_exit": 0,
+  "alternative_exit": 0
+}

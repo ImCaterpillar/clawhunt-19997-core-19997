@@ -1,0 +1,4 @@
+{
+  "pages": ["pages/orders/orders", "pages/checkout/checkout"],
+  "window": { "navigationBarTitleText": "Fresh Market", "enablePullDownRefresh": true }
+}

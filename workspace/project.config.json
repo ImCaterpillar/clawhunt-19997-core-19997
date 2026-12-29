@@ -1,0 +1,8 @@
+{
+  "description": "Community fresh market mini-program (refactor migration benchmark)",
+  "miniprogramRoot": "miniprogram/",
+  "setting": { "es6": true, "urlCheck": false },
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "libVersion": "3.0.0"
+}

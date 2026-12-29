@@ -1,0 +1,218 @@
+--- a/workspace/miniprogram/pages/checkout/checkout.js
++++ b/workspace/miniprogram/pages/checkout/checkout.js
+@@ -1,39 +1,34 @@
+-// Checkout page (legacy code)
++// Checkout page (alternative refactor with explicit state machine flag)
+ const cartStore = require('../../services/cartStore');
+ const { calcSummary } = require('../../utils/cartCalc');
+ 
+ Page({
+   data: { items: [], coupon: null, summary: null, submitting: false },
++  _flight: null,
+ 
+   onLoad() {
+     this.refresh();
+     cartStore.subscribe(() => this.refresh());
+   },
+ 
+-  applyCoupon(coupon) {
+-    this.setData({ coupon });
+-    this.refresh();
+-  },
++  applyCoupon(coupon) { this.setData({ coupon }); this.refresh(); },
+ 
+   refresh() {
+     const items = cartStore.checkedItems();
+-    const summary = calcSummary(items, this.data.coupon);
+-    this.setData({ items, summary });
++    this.setData({ items, summary: calcSummary(items, this.data.coupon) });
+   },
+ 
+   onSubmit() {
+-    const items = this.data.items;
++    if (this.data.submitting) return Promise.resolve();
++    const payload = { itemIds: this.data.items.map((x) => x.id), coupon: this.data.coupon ? this.data.coupon.id : null };
+     this.setData({ submitting: true });
+-    wx.request({
+-      url: '/api/checkout',
+-      method: 'POST',
+-      data: { itemIds: items.map((it) => it.id) },
+-      success: () => {
+-        cartStore.clearChecked();
+-        this.setData({ submitting: false });
+-        this.refresh();
+-      },
+-      fail: () => {}
++    const finish = () => this.setData({ submitting: false });
++    return new Promise((resolve, reject) => {
++      wx.request({
++        url: '/api/checkout', method: 'POST', data: payload,
++        success: (res) => { cartStore.clearChecked(); finish(); this.refresh(); resolve(res.data); },
++        fail: (err) => { finish(); reject(err); }
++      });
+     });
+   }
+ });
+--- a/workspace/miniprogram/pages/orders/orders.js
++++ b/workspace/miniprogram/pages/orders/orders.js
+@@ -1,37 +1,40 @@
+-// Orders list page (legacy migration code - contains production defects)
++// Orders list page (alternative refactor: monotonic epoch token + functional cache)
+ const api = require('../../services/orderApi');
+-const cartStore = require('../../services/cartStore');
+ 
+ Page({
+   data: { tab: 'all', page: 1, list: [], loading: false, hasMore: true },
++  _epoch: null,
+ 
+-  onLoad() {
+-    this.loadOrders(true);
+-  },
++  onLoad() { return this.loadOrders(true); },
+ 
+   onSwitchTab(e) {
+     const tab = e.currentTarget.dataset.tab;
+-    this.setData({ tab, list: [] });
++    this.setData({ tab, list: [], page: 1, hasMore: true });
+     return this.loadOrders(true);
+   },
+ 
+   onPullDownRefresh() {
+-    return this.loadOrders(true).then(() => {
+-      // forgot wx.stopPullDownRefresh in some branches
+-    });
++    const done = () => wx.stopPullDownRefresh();
++    return this.loadOrders(true).then((r) => { done(); return r; }, (e) => { done(); throw e; });
+   },
+ 
+-  onReachBottom() {
+-    return this.loadOrders(false);
+-  },
++  onReachBottom() { return this.loadOrders(false); },
+ 
+   loadOrders(reset) {
++    if (!reset && (this.data.loading || !this.data.hasMore)) return Promise.resolve();
+     const page = reset ? 1 : this.data.page;
++    const token = { epoch: (this._epoch ? this._epoch.epoch : 0) + 1 };
++    this._epoch = token;
+     this.setData({ loading: true });
+     return api.fetchOrders({ tab: this.data.tab, page }).then((res) => {
+-      const list = reset ? res.list : this.data.list.concat(res.list);
+-      this.setData({ list, loading: false, hasMore: res.hasMore, page: page + 1 });
++      if (this._epoch !== token) return res;
++      const ids = new Set(reset ? [] : this.data.list.map((x) => x.id));
++      const merged = reset ? res.list.slice() : this.data.list.concat(res.list.filter((x) => !ids.has(x.id)));
++      this.setData({ list: merged, loading: false, hasMore: res.hasMore, page: page + 1 });
+       return res;
++    }).catch((err) => {
++      if (this._epoch === token) this.setData({ loading: false });
++      throw err;
+     });
+   },
+ 
+@@ -39,7 +42,7 @@
+     const id = e.currentTarget.dataset.id;
+     const idx = this.data.list.findIndex((it) => it.id === id);
+     if (idx < 0) return;
+-    // legacy hardcoded placeholder key
+-    this.setData({ 'list[idx].checked': !this.data.list[idx].checked });
++    const key = 'list[' + idx + '].checked';
++    this.setData({ [key]: !this.data.list[idx].checked });
+   }
+ });
+--- a/workspace/miniprogram/services/cartStore.js
++++ b/workspace/miniprogram/services/cartStore.js
+@@ -1,30 +1,33 @@
+-// Shared cart store used by orders and checkout pages.
+-const listeners = new Set();
++// Shared cart store (revision-counter implementation, alternative architecture).
++const subs = [];
++let revision = 0;
+ let items = [
+   { id: 'a1', title: 'Milk 250ml', priceCents: 330, qty: 2, checked: true },
+   { id: 'b2', title: 'Bread', priceCents: 1250, qty: 1, checked: true }
+ ];
+ 
+-function syncBadge() {
++function commit(mutator) {
++  mutator();
++  revision += 1;
++  const snapshot = getItems();
++  subs.slice().forEach((fn) => fn(snapshot));
+   const app = getApp();
+   if (app && app.globalData) {
+-    app.globalData.cartCount = items.reduce((s, it) => s + it.qty, 0);
++    app.globalData.cartCount = snapshot.reduce((s, it) => s + it.qty, 0);
+   }
+ }
+ function getItems() { return items.map((it) => Object.assign({}, it)); }
+-function checkedItems() { return items.map((it) => Object.assign({}, it)); }
++function checkedItems() { return items.filter((it) => it.checked !== false).map((it) => Object.assign({}, it)); }
+ function updateQty(id, delta) {
+-  const target = items.find((it) => it.id === id);
+-  if (target) {
+-    target.qty = Math.max(1, target.qty + delta);
+-  }
+-  // legacy forgot to notify listeners or sync tabbar badge
++  if (!items.some((it) => it.id === id)) return;
++  commit(() => {
++    items = items.map((it) => it.id === id ? Object.assign({}, it, { qty: Math.max(1, it.qty + delta) }) : it);
++  });
+ }
+ function clearChecked() {
+-  items = items.filter((it) => it.checked === false);
+-  listeners.forEach((fn) => fn(getItems()));
++  commit(() => { items = items.filter((it) => it.checked === false); });
+ }
+-function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+-function _reset(next) { items = next.map((it) => Object.assign({}, it)); syncBadge(); listeners.forEach((fn) => fn(getItems())); }
++function subscribe(fn) { subs.push(fn); return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1); }; }
++function _reset(next) { commit(() => { items = next.map((it) => Object.assign({}, it)); }); }
+ 
+ module.exports = { getItems, checkedItems, updateQty, clearChecked, subscribe, _reset };
+--- a/workspace/miniprogram/services/orderApi.js
++++ b/workspace/miniprogram/services/orderApi.js
+@@ -1,10 +1,11 @@
+ // Order API wrapper. fetchOrders({ tab, page }) -> Promise<{ list, hasMore }>
+ function fetchOrders(params) {
++  const p = params || {};
+   return new Promise((resolve, reject) => {
+     wx.request({
+       url: '/api/orders',
+       method: 'GET',
+-      data: { tab: 'all', page: 1 },
++      data: { tab: p.tab || 'all', page: p.page || 1 },
+       success: (res) => resolve(res.data),
+       fail: (err) => reject(err)
+     });
+--- a/workspace/miniprogram/utils/cartCalc.js
++++ b/workspace/miniprogram/utils/cartCalc.js
+@@ -4,18 +4,18 @@
+ 
+ function calcSummary(items, coupon) {
+   const totalCount = items.reduce((s, it) => s + it.qty, 0);
+-  const checked = items.filter((it) => it.checked);
++  const checked = items.filter((it) => it.checked !== false);
+   const checkedCount = checked.reduce((s, it) => s + it.qty, 0);
+-  // legacy yuan float math
+-  const yuan = checked.reduce((s, it) => s + (it.priceCents / 100) * it.qty, 0);
+-  const goodsAmount = Math.round(yuan * 100 + 0.00001);
++  const goodsAmount = checked.reduce((s, it) => s + it.priceCents * it.qty, 0);
+   let discount = 0;
+-  if (coupon) {
+-    discount = coupon.offCents;
++  if (coupon && goodsAmount >= coupon.thresholdCents) {
++    discount = Math.min(coupon.offCents, goodsAmount);
+   }
+-  const payable = goodsAmount - discount;
+-  const freight = goodsAmount > 5800 ? 0 : SHIPPING_FEE;
+-  const total = payable + freight;
+-  return { totalCount, checkedCount, goodsAmount, discount, freight, total: Math.round(total) };
++  let freight = 0;
++  if (goodsAmount > 0) {
++    freight = goodsAmount >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
++  }
++  const total = Math.max(0, goodsAmount - discount + freight);
++  return { totalCount, checkedCount, goodsAmount, discount, freight, total };
+ }
+ module.exports = { calcSummary, FREE_SHIPPING_THRESHOLD, SHIPPING_FEE };
