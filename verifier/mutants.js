@@ -10,9 +10,36 @@ const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
 
-const REF_WS = process.env.REFERENCE_WORKSPACE
+const ROOT_DIR = path.resolve(__dirname, '..');
+let REF_WS = process.env.REFERENCE_WORKSPACE
   ? path.resolve(process.env.REFERENCE_WORKSPACE)
-  : path.resolve(__dirname, '..', 'workspace');
+  : path.join(ROOT_DIR, 'workspace');
+
+// Mutation testing targets a CORRECT reference implementation. When REFERENCE_WORKSPACE
+// is not supplied (or points to an unpatched workspace), build an isolated reference
+// baseline by applying solution/reference.patch so bare `node verifier/mutants.js` works.
+let preparedBaseline = null;
+function ensureReferenceBaseline() {
+  const cartFile = path.join(REF_WS, 'miniprogram', 'utils', 'cartCalc.js');
+  let cartTxt = '';
+  try { cartTxt = fs.readFileSync(cartFile, 'utf8'); } catch (_) {}
+  if (cartTxt.indexOf('const goodsAmount = checked.reduce((s, it) => s + it.priceCents * it.qty, 0);') !== -1) return;
+  const baseTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-ref-baseline-'));
+  const baseWs = path.join(baseTmp, 'workspace');
+  copyDir(path.join(ROOT_DIR, 'workspace'), baseWs);
+  const patch = path.join(ROOT_DIR, 'solution', 'reference.patch');
+  const init = spawnSync('git', ['init', '-q'], { cwd: baseTmp, encoding: 'utf8' });
+  const ap = init.status === 0
+    ? spawnSync('git', ['apply', '--whitespace=nowarn', patch], { cwd: baseTmp, encoding: 'utf8' })
+    : { status: 1, stderr: (init.error && init.error.message) || 'git init failed' };
+  if (ap.status !== 0) {
+    console.error('Failed to prepare reference baseline for mutants: ' + (ap.stderr || ap.stdout || 'git apply error'));
+    process.exit(2);
+  }
+  preparedBaseline = baseTmp;
+  REF_WS = baseWs;
+}
+ensureReferenceBaseline();
 
 function copyDir(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
@@ -88,5 +115,6 @@ for (const m of mutants) {
   }
 }
 try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (_) {}
+if (preparedBaseline) { try { fs.rmSync(preparedBaseline, { recursive: true, force: true }); } catch (_) {} }
 console.log(`\nMutants rejected: ${rejected}/${mutants.length}`);
 process.exit(rejected === mutants.length ? 0 : 1);

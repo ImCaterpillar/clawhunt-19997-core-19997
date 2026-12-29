@@ -30,6 +30,7 @@ LICENSE                     # MIT 许可证 + AI 模型训练与评测授权说�
 ```bash
 # 1) 直接测初始带病灶 workspace（预期退出码 1，0/10 通过）
 WORKSPACE_DIR=$PWD/workspace node verifier/run_all.js   # Windows PowerShell: $env:WORKSPACE_DIR="$PWD\workspace"; node verifier/run_all.js
+node verifier/mutants.js   # 独立运行变异测试（未指定 REFERENCE_WORKSPACE 时自动构建参考解基准，18/18 拒绝）
 
 # 2) 干净副本打补丁 + 双解验证 + 18 变异体全套验证并写入 evidence/clean_verify.log
 python -X utf8 verifier/verify_clean.py

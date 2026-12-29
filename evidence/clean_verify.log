@@ -1,8 +1,8 @@
 
 ================ 1. INITIAL WORKSPACE (expect FAIL / non-zero) ================
-$ node D:\clawhunt-work\build_19997\repo\verifier\run_all.js
+$ node D:\clawhunt-work\fix_pkg_19997_r2\verifier\run_all.js
 [exit_code=1]
-=== Verifying workspace: D:\clawhunt-work\build_19997\repo\workspace ===
+=== Verifying workspace: D:\clawhunt-work\fix_pkg_19997_r2\workspace ===
   [FAIL] calc: integer cents precision, unchecked excluded, min qty semantics :: Expected values to be strictly equal:
 
 0 !== 600
@@ -43,19 +43,19 @@ REWARD_JSON:{"reward":0,"passed":0,"total":10}
 
 
 ================ reference.patch git apply --check ================
-$ git apply --check D:\clawhunt-work\build_19997\repo\solution\reference.patch
+$ git apply --check D:\clawhunt-work\fix_pkg_19997_r2\solution\reference.patch
 [exit_code=0]
 
 
 ================ reference.patch git apply ================
-$ git apply D:\clawhunt-work\build_19997\repo\solution\reference.patch
+$ git apply D:\clawhunt-work\fix_pkg_19997_r2\solution\reference.patch
 [exit_code=0]
 
 
 ================ 2. REFERENCE PATCH VERIFIER (expect PASS exit 0) ================
 $ node verifier/run_all.js
 [exit_code=0]
-=== Verifying workspace: D:\Temp\Cache\b5-verify-08ouzo9u\workspace ===
+=== Verifying workspace: D:\Temp\Cache\b5-verify-yvwbk7a1\workspace ===
   [PASS] calc: integer cents precision, unchecked excluded, min qty semantics
   [PASS] calc: coupon threshold, clamping, and empty-cart behavior
   [PASS] cartStore: checkedItems filter, updateQty notification & tabbar badge, clearChecked
@@ -97,19 +97,19 @@ Mutants rejected: 18/18
 
 
 ================ alternative.patch git apply --check ================
-$ git apply --check D:\clawhunt-work\build_19997\repo\solution\alternative.patch
+$ git apply --check D:\clawhunt-work\fix_pkg_19997_r2\solution\alternative.patch
 [exit_code=0]
 
 
 ================ alternative.patch git apply ================
-$ git apply D:\clawhunt-work\build_19997\repo\solution\alternative.patch
+$ git apply D:\clawhunt-work\fix_pkg_19997_r2\solution\alternative.patch
 [exit_code=0]
 
 
 ================ 2. ALTERNATIVE PATCH VERIFIER (expect PASS exit 0) ================
 $ node verifier/run_all.js
 [exit_code=0]
-=== Verifying workspace: D:\Temp\Cache\b5-verify-2fieahr9\workspace ===
+=== Verifying workspace: D:\Temp\Cache\b5-verify-w7icsvak\workspace ===
   [PASS] calc: integer cents precision, unchecked excluded, min qty semantics
   [PASS] calc: coupon threshold, clamping, and empty-cart behavior
   [PASS] cartStore: checkedItems filter, updateQty notification & tabbar badge, clearChecked
